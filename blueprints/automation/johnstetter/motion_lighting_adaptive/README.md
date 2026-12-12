@@ -25,7 +25,7 @@ Designed to be practical, flexible, and elegant — just like your setup, John.
 | `adaptive_lighting_switch` | Optional Adaptive Lighting main switch that covers these lights            |
 | `initial_brightness`       | Brightness when Adaptive Lighting isn't used                                |
 | `off_delay`                | Seconds without motion before dimming                                       |
-| `dimming_brightness`       | Brightness while dimmed (percent)                                           |
+| `dimming_brightness`       | Dim to this share of each light's current brightness (percent)              |
 | `dimming_time`             | Seconds dimmed before turning off (0 turns off without dimming)             |
 | `kill_switch`              | Optional entity; when it's on, the automation does nothing                  |
 | `daytime_mode`             | Also run during the day                                                     |

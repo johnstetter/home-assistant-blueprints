@@ -69,12 +69,13 @@ blueprint:
           unit_of_measurement: seconds
           mode: slider
     dimming_brightness:
-      name: Dimmed brightness
-      default: 30
+      name: Dim to this share of current brightness
+      description: Each light dims relative to its own brightness, so dimming works at any time of day.
+      default: 50
       selector:
         number:
-          min: 1
-          max: 80
+          min: 5
+          max: 90
           unit_of_measurement: "%"
           mode: slider
     dimming_time:
@@ -196,12 +197,16 @@ actions:
                 - condition: template
                   value_template: "{{ dimming_time | int > 0 and ours | count > 0 }}"
               sequence:
-                - action: light.turn_on
-                  target:
-                    entity_id: "{{ ours }}"
-                  data:
-                    brightness_pct: "{{ dimming_brightness | int }}"
-                    transition: 5
+                - repeat:
+                    for_each: "{{ ours }}"
+                    sequence:
+                      - action: light.turn_on
+                        target:
+                          entity_id: "{{ repeat.item }}"
+                        data:
+                          brightness: >
+                            {{ [((state_attr(repeat.item, 'brightness') or 255) * dimming_brightness / 100) | int, 1] | max }}
+                          transition: 5
                 - wait_for_trigger:
                     - trigger: state
                       entity_id: !input motion_sensor
