@@ -1,197 +1,269 @@
 blueprint:
-  name: Motion-Based Lighting v2.5 - Adaptive & Configurable Brightness
+  name: Motion-Based Lighting v3.0 - Adaptive & Configurable Brightness
   description: >
-    v2.5 – Motion-based lighting with adaptive color temp, smooth dimming,
-    intelligent on/off logic, per-room overrides, and optional daytime mode.
+    v3.0 – Motion-based lighting between sunset and bedtime. Only acts when all
+    of its lights are off, dims before turning off, and brings the lights back
+    up if motion returns. Optional Adaptive Lighting support for brightness and
+    color, which also leaves lights you adjusted by hand on at idle.
   domain: automation
+  source_url: https://raw.githubusercontent.com/johnstetter/home-assistant-blueprints/main/blueprints/automation/johnstetter/motion_lighting_adaptive/motion_lighting_adaptive.yaml
   input:
     motion_sensor:
-      name: Motion Sensor
+      name: Motion or presence sensor
       selector:
         entity:
-          domain: binary_sensor
-
+          filter:
+            - domain: binary_sensor
     lights:
       name: Lights
+      description: Light groups are fine; they are expanded to their members.
       selector:
         entity:
-          domain: light
+          filter:
+            - domain: light
           multiple: true
-
     switches:
-      name: Switches (Optional)
+      name: Switches (optional)
       default: []
       selector:
         entity:
-          domain: switch
+          filter:
+            - domain: switch
           multiple: true
-
+    bedtime:
+      name: Bedtime
+      description: An input_datetime (time only). Motion is ignored from bedtime until sunset.
+      selector:
+        entity:
+          filter:
+            - domain: input_datetime
+    adaptive_lighting_switch:
+      name: Adaptive Lighting switch (optional)
+      description: >
+        The main switch of an Adaptive Lighting entry that includes these
+        lights. When set, Adaptive Lighting sets brightness and color, and
+        lights it marks as manually controlled stay on at idle. When empty,
+        the brightness and time-of-day color temperature below are used.
+      default: []
+      selector:
+        entity:
+          filter:
+            - domain: switch
+              integration: adaptive_lighting
     initial_brightness:
-      name: Default Initial Brightness
+      name: Brightness without Adaptive Lighting
       default: 100
       selector:
         number:
           min: 10
           max: 100
-          unit_of_measurement: percent
-
-    override_initial_brightness:
-      name: Override Initial Brightness (Optional)
-      default: null
-      selector:
-        number:
-          min: 10
-          max: 100
-          unit_of_measurement: percent
+          unit_of_measurement: "%"
           mode: slider
-
     off_delay:
-      name: Default Motion Inactivity Delay
+      name: No-motion delay before dimming
       default: 300
       selector:
         number:
           min: 30
           max: 1800
           unit_of_measurement: seconds
-
-    override_off_delay:
-      name: Override Off Delay (Optional)
-      default: null
+          mode: slider
+    dimming_brightness:
+      name: Dimmed brightness
+      default: 30
       selector:
         number:
-          min: 30
-          max: 1800
-          unit_of_measurement: seconds
-
+          min: 1
+          max: 80
+          unit_of_measurement: "%"
+          mode: slider
     dimming_time:
-      name: Dimming Time
+      name: Time dimmed before turning off
+      description: Set to 0 to turn off without dimming first.
       default: 60
       selector:
         number:
-          min: 10
+          min: 0
           max: 300
           unit_of_measurement: seconds
-
-    dimming_brightness:
-      name: Default Minimum Dimming Brightness
-      default: 40
+          mode: slider
+    kill_switch:
+      name: Kill switch (optional)
+      description: When this entity is on, the automation does nothing.
+      default: []
       selector:
-        number:
-          min: 10
-          max: 80
-          unit_of_measurement: percent
-
-    override_dimming_brightness:
-      name: Override Dimming Brightness (Optional)
-      default: null
-      selector:
-        number:
-          min: 10
-          max: 80
-          unit_of_measurement: percent
-
-    bedtime:
-      name: Bedtime
-      default: "23:00:00"
-      selector:
-        time: {}
-
+        entity: {}
     daytime_mode:
-      name: Allow Lights During Daytime (Cloudy Mode)
+      name: Also run during the day
       default: false
       selector:
         boolean: {}
 
-mode: restart
-trigger:
-  - platform: state
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: state
     entity_id: !input motion_sensor
     to: "on"
 
 variables:
-  lights_were_off: "{{ expand(lights) | map(attribute='state') | list |
-    unique == ['off'] }}"
-  brightness_pct: >
-    {{ iif(override_initial_brightness != None, override_initial_brightness,
-    initial_brightness) }}
-  off_delay_val: >
-    {{ iif(override_off_delay != None, override_off_delay,
-    off_delay) }}
-  dimming_brightness_val: >
-    {{ iif(override_dimming_brightness != None, override_dimming_brightness,
-    dimming_brightness) }}
-  dimming_time: >
-    {{ dimming_time }}
+  light_input: !input lights
+  switch_input: !input switches
+  al_switch: !input adaptive_lighting_switch
+  kill_switch: !input kill_switch
+  daytime_mode: !input daytime_mode
+  initial_brightness: !input initial_brightness
+  dimming_brightness: !input dimming_brightness
+  dimming_time: !input dimming_time
+  light_entities: "{{ expand(light_input) | map(attribute='entity_id') | list }}"
+  switch_entities: "{{ switch_input if switch_input is list else [switch_input] }}"
+  use_al: "{{ al_switch is string and al_switch != '' and states(al_switch) not in ['unknown', 'unavailable'] }}"
 
-condition:
-  - condition: or
+conditions:
+  - alias: Kill switch is not on
+    condition: template
+    value_template: "{{ not (kill_switch is string and kill_switch != '' and is_state(kill_switch, 'on')) }}"
+  - alias: All lights and switches are off
+    condition: template
+    value_template: >
+      {{ (expand(light_entities) + expand(switch_entities))
+         | selectattr('state', 'eq', 'on') | list | count == 0 }}
+  - alias: After sunset, unless daytime mode is on
+    condition: or
     conditions:
       - condition: sun
         after: sunset
       - condition: template
-        value_template: "{{ not daytime_mode == false }}"
-
-  - condition: time
+        value_template: "{{ daytime_mode }}"
+  - alias: Before bedtime
+    condition: time
     before: !input bedtime
 
-action:
-  - choose:
-      - conditions:
-          - condition: template
-            value_template: "{{ lights_were_off }}"
-        sequence:
-          - variables:
-              color_temp: >-
-                {% set hour = now().hour %}
-                {% if hour >= 22 %}
-                  2700
-                {% elif hour >= 20 %}
-                  3000
-                {% elif hour >= 18 %}
-                  4000
-                {% else %}
-                  5000
-                {% endif %}
-          - service: light.turn_on
-            target:
-              entity_id: !input lights
-            data:
-              brightness_pct: "{{ brightness_pct | int }}"
-              color_temp: "{{ color_temp | int }}"
-              transition: 2
-          - service: switch.turn_on
-            target:
-              entity_id: !input switches
+actions:
+  - alias: Turn the lights on
+    if:
+      - condition: template
+        value_template: "{{ use_al }}"
+    then:
+      - action: light.turn_on
+        target:
+          entity_id: "{{ light_entities }}"
+      - action: adaptive_lighting.apply
+        data:
+          entity_id: "{{ al_switch }}"
+          lights: "{{ light_entities }}"
+          transition: 1
+    else:
+      - action: light.turn_on
+        target:
+          entity_id: "{{ light_entities }}"
+        data:
+          brightness_pct: "{{ initial_brightness | int }}"
+          color_temp_kelvin: >
+            {% set h = now().hour %}
+            {{ 2700 if h >= 22 else 3000 if h >= 20 else 4000 if h >= 18 else 5000 }}
+          transition: 2
+  - if:
+      - condition: template
+        value_template: "{{ switch_entities | count > 0 }}"
+    then:
+      - action: switch.turn_on
+        target:
+          entity_id: "{{ switch_entities }}"
 
-  - wait_for_trigger:
-      - platform: state
-        entity_id: !input motion_sensor
-        to: "off"
-        for:
-          seconds: "{{ off_delay_val | int }}"
-
-  - choose:
-      - conditions:
-          - condition: template
-            value_template: "{{ lights_were_off }}"
-        sequence:
-          - repeat:
-              sequence:
-                - service: light.turn_on
-                  target:
-                    entity_id: !input lights
-                  data:
-                    brightness_step_pct: -10
-                - delay: "00:00:10"
-              until:
+  # Loop until the lights are off; motion returning during the dim restores them.
+  - repeat:
+      until:
+        - condition: template
+          value_template: "{{ false }}"
+      sequence:
+        - wait_for_trigger:
+            - trigger: state
+              entity_id: !input motion_sensor
+              to: "off"
+              for:
+                seconds: !input off_delay
+        - variables:
+            manual: >
+              {{ (state_attr(al_switch, 'manual_control') or []) if use_al else [] }}
+            ours: >
+              {{ light_entities | reject('in', manual)
+                 | select('is_state', 'on') | list }}
+        - choose:
+            - alias: Dim first
+              conditions:
                 - condition: template
-                  value_template: >
-                    {% set b = state_attr(lights[0], 'brightness') %}
-                    {{ b is number and b < (dimming_brightness_val * 2.55) }}
-          - delay: "{{ dimming_time }}"
-          - service: light.turn_off
-            target:
-              entity_id: !input lights
-          - service: switch.turn_off
-            target:
-              entity_id: !input switches
+                  value_template: "{{ dimming_time | int > 0 and ours | count > 0 }}"
+              sequence:
+                - action: light.turn_on
+                  target:
+                    entity_id: "{{ ours }}"
+                  data:
+                    brightness_pct: "{{ dimming_brightness | int }}"
+                    transition: 5
+                - wait_for_trigger:
+                    - trigger: state
+                      entity_id: !input motion_sensor
+                      to: "on"
+                  timeout:
+                    seconds: "{{ dimming_time | int }}"
+                  continue_on_timeout: true
+                - if:
+                    - condition: template
+                      value_template: "{{ wait.trigger is not none }}"
+                  then:
+                    - alias: Motion returned, bring the lights back up
+                      if:
+                        - condition: template
+                          value_template: "{{ use_al }}"
+                      then:
+                        - action: adaptive_lighting.set_manual_control
+                          data:
+                            entity_id: "{{ al_switch }}"
+                            lights: "{{ ours }}"
+                            manual_control: false
+                        - action: adaptive_lighting.apply
+                          data:
+                            entity_id: "{{ al_switch }}"
+                            lights: "{{ ours }}"
+                            transition: 2
+                      else:
+                        - action: light.turn_on
+                          target:
+                            entity_id: "{{ ours }}"
+                          data:
+                            brightness_pct: "{{ initial_brightness | int }}"
+                            transition: 2
+                  else:
+                    - action: light.turn_off
+                      target:
+                        entity_id: "{{ ours }}"
+                      data:
+                        transition: 2
+                    - if:
+                        - condition: template
+                          value_template: "{{ switch_entities | count > 0 }}"
+                      then:
+                        - action: switch.turn_off
+                          target:
+                            entity_id: "{{ switch_entities }}"
+                    - stop: Lights off after dimming
+          default:
+            - if:
+                - condition: template
+                  value_template: "{{ ours | count > 0 }}"
+              then:
+                - action: light.turn_off
+                  target:
+                    entity_id: "{{ ours }}"
+                  data:
+                    transition: 2
+            - if:
+                - condition: template
+                  value_template: "{{ switch_entities | count > 0 }}"
+              then:
+                - action: switch.turn_off
+                  target:
+                    entity_id: "{{ switch_entities }}"
+            - stop: Lights off
