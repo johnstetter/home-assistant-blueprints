@@ -1,10 +1,10 @@
 blueprint:
-  name: Power Sensor Switch v1.0
+  name: Power Sensor Switch v1.1
   description: >
-    v1.0 – Turns a switch, plug or light on when a device starts drawing power
+    v1.1 – Turns a switch, plug or light on when a device starts drawing power
     and off when it stops. Usable for a lamp next to a turntable, a TV
-    backlight, or anything else that should follow another device. Lights
-    turn on at their last brightness.
+    backlight, or anything else that should follow another device. Lights,
+    including lamps on dimmer switches, can turn on at a set brightness.
   domain: automation
   author: John Stetter
   homeassistant:
@@ -27,6 +27,16 @@ blueprint:
           filter:
             - domain: [switch, light, input_boolean, fan]
           multiple: true
+    brightness:
+      name: Light brightness
+      description: Brightness for lights and dimmers; 0 keeps each light's last brightness.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+          mode: slider
     on_threshold:
       name: "On: power above (W)"
       default: 3
@@ -93,6 +103,11 @@ triggers:
 
 variables:
   kill_switch: !input kill_switch
+  brightness: !input brightness
+  target_input: !input targets
+  target_list: "{{ target_input if target_input is list else [target_input] }}"
+  lights: "{{ target_list | select('match', 'light[.]') | list }}"
+  others: "{{ target_list | reject('match', 'light[.]') | list }}"
 
 conditions:
   - alias: Kill switch is not on
@@ -105,9 +120,27 @@ actions:
           - condition: trigger
             id: start
         sequence:
-          - action: homeassistant.turn_on
-            target:
-              entity_id: !input targets
+          - if:
+              - "{{ lights | count > 0 }}"
+            then:
+              - if:
+                  - "{{ brightness | int(0) > 0 }}"
+                then:
+                  - action: light.turn_on
+                    target:
+                      entity_id: "{{ lights }}"
+                    data:
+                      brightness_pct: "{{ brightness | int }}"
+                else:
+                  - action: light.turn_on
+                    target:
+                      entity_id: "{{ lights }}"
+          - if:
+              - "{{ others | count > 0 }}"
+            then:
+              - action: homeassistant.turn_on
+                target:
+                  entity_id: "{{ others }}"
       - conditions:
           - condition: trigger
             id: stop
