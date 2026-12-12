@@ -10,6 +10,7 @@ These blueprints are written with clarity, flexibility, and real-world usability
 |----------------------------------|-----------------------------------------------------|------|
 | **Motion-Based Lighting v3.0**   | Motion lighting from sunset to bedtime with dimming and Adaptive Lighting support | [View →](./blueprints/automation/johnstetter/motion_lighting_adaptive/README.md) |
 | **Power Sensor Lamp Automation** | Lamp control based on device power usage, adaptive lighting, and alert features | [View →](./blueprints/automation/johnstetter/power_sensor_lamp_automation/README.md) |
+| **Power Sensor Switch v1.0**     | Turns a switch, plug or light on and off with a device's power draw | [View →](./blueprints/automation/johnstetter/power_sensor_switch/README.md) |
 
 > 💡 All blueprints are YAML-based, self-contained, and designed to work with native Home Assistant automations.
 
